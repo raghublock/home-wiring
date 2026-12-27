@@ -42,7 +42,7 @@ svg{display:block;max-width:none;height:auto;touch-action:none;user-select:none;
 .fb{transform-box:fill-box;transform-origin:center;animation:fbk .55s ease-out both;pointer-events:none}
 @keyframes fbk{0%{transform:scale(.2);opacity:1}100%{transform:scale(3.4);opacity:0}}
 @media (prefers-reduced-motion:reduce){.flow{animation:none}}
-#msgs,#tblbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}
+#msgs,#tblbox,#vwrap{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}
 #msgs p{margin:3px 0}.ok{color:var(--earth)}.no{color:var(--bad)}
 table{border-collapse:collapse;width:100%;font-size:.93rem}
 th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}
@@ -97,10 +97,17 @@ tr[data-w]{cursor:pointer}tr[data-w]:hover{background:rgba(242,183,5,.15)}
   <span style="flex:1"></span><b>Zoom:</b><button id="zo" aria-label="Zoom out">−</button><button id="zf">Fit</button><button id="zi" aria-label="Zoom in">+</button>
   <input type="file" id="fo" accept=".json,application/json" hidden>
 </div>
+<div class="bar" role="group" aria-label="Voice sahayak">
+  <b>Voice sahayak:</b>
+  <button id="vsay">🔊 Check karke bolo</button>
+  <button id="vauto" aria-pressed="false">Auto voice: OFF</button>
+  <button id="vstop">Chup karo</button>
+</div>
 
 <div id="cv"><svg id="svg" viewBox="0 0 1200 760" role="application" aria-label="Wiring canvas"></svg></div>
 <p class="sub" style="margin:8px 0 0"><span class="dot" style="background:var(--phase)"></span><b>L</b> = Phase (laal) &nbsp; <span class="dot" style="background:var(--neutral)"></span><b>N</b> = Neutral (kala) &nbsp; <span class="dot" style="background:var(--earth)"></span><b>E</b> = Earth (hara) &nbsp; Khali jagah pakad kar khiskane se canvas hilta hai.</p>
 <div id="msgs" aria-live="polite"></div>
+<div id="vwrap" style="margin-top:10px"><b>🔊 Voice sahayak</b><p id="vbox" style="margin:6px 0 0">“Check karke bolo” dabao. Main bataunga ki connection sahi hai ya nahi.</p><p id="vnote" class="tm" style="margin:6px 0 0"></p></div>
 
 <h2>Wiring list: kaunsa wire kahan se kahan jud raha hai</h2>
 <div id="tblbox"></div>
@@ -428,6 +435,7 @@ function render(simple){
   t+='</table>';
  }else t='<p>Abhi koi wire nahi hai.</p>';
  document.getElementById('tblbox').innerHTML=t;
+ if(voiceOn){clearTimeout(vT);vT=setTimeout(autoSpeak,1600)}
  try{localStorage.setItem('wiring-v2',JSON.stringify({comps:comps,wires:wires,nid:nid}))}catch(e){}
 }
 
@@ -533,6 +541,72 @@ function example(){
  render();
 }
 document.getElementById('ex').onclick=example;
+/* ---------- voice sahayak: rule-based checker + browser ki free text-to-speech ---------- */
+var voiceOn=false,lastSpoken='',vT=null,VO=null;
+var DN={bulb:'बल्ब','switch':'स्विच',sock2:'टू पिन सॉकेट',sock5:'फाइव पिन सॉकेट',ext:'एक्सटेंशन बोर्ड'};
+function dname(c){return c.type==='supply'?'सप्लाई':DN[c.type]+' '+c.n}
+function touched(c,keys){return wires.some(function(w){return(w.a[0]===c.id&&keys.indexOf(w.a[1])>-1)||(w.b[0]===c.id&&keys.indexOf(w.b[1])>-1)})}
+function voiceText(){
+ idx();calcColours();
+ if(!comps.length)return'बोर्ड अभी खाली है। पहले स्विच, सॉकेट और बल्ब लगाइए।';
+ var A=analyze();
+ if(!A.sup)return'सप्लाई अभी नहीं लगी है, इसलिए मैं बिजली का बहाव नहीं जांच सकता। बोर्ड तैयार होने पर सप्लाई लगाकर फेज़, न्यूट्रल और अर्थ जोड़िए।';
+ if(!wires.length)return'सप्लाई लगी है, लेकिन अभी कोई तार नहीं जुड़ी है।';
+ var f=A.f,L=A.L,N=A.N,E=A.E,bad=[],part=[],ok=[],sup=comps.filter(function(c){return c.type==='supply'})[0];
+ if(!touched(sup,['L']))part.push('सप्लाई के फेज़ टर्मिनल से कोई तार नहीं जुड़ी');
+ if(!touched(sup,['N']))part.push('सप्लाई के न्यूट्रल टर्मिनल से कोई तार नहीं जुड़ी');
+ if(A.short)bad.push('शॉर्ट सर्किट है, फेज़ और न्यूट्रल सीधे जुड़ गए हैं। तुरंत वह तार हटाइए');
+ else if(E===L||E===N)bad.push('अर्थ की तार फेज़ या न्यूट्रल से जुड़ गई है, यह खतरनाक है');
+ comps.forEach(function(c){
+  var nm=dname(c),t=c.type;
+  if(t==='bulb'){
+   if(c.blown){bad.push(nm+' फट चुका है, नया बल्ब लगाइए');return}
+   if(A.short)return;
+   var a=f(c.id+'.1'),b=f(c.id+'.2');
+   if((a===L&&b===N)||(a===N&&b===L))ok.push(nm+' सही जुड़ा है और जल रहा है');
+   else if(!touched(c,['1','2']))part.push(nm+' अभी किसी तार से नहीं जुड़ा');
+   else part.push(nm+' का कनेक्शन अधूरा है, या स्विच बंद है');
+  }else if(t==='switch'){
+   if(A.short)return;
+   var sa=f(c.id+'.A'),sb=f(c.id+'.B');
+   if(sa===N||sb===N)bad.push(nm+' न्यूट्रल तार पर लगा है, स्विच हमेशा फेज़ पर लगाइए');
+   else if(!touched(c,['A','B']))part.push(nm+' अभी किसी तार से नहीं जुड़ा');
+   else if(!(touched(c,['A'])&&touched(c,['B'])))part.push(nm+' का सिर्फ एक सिरा जुड़ा है');
+  }else if(t==='sock2'||t==='sock5'||t==='ext'){
+   if(A.short)return;
+   var l=f(c.id+'.L'),m=f(c.id+'.N');
+   if(l===N&&m===L)bad.push(nm+' में फेज़ और न्यूट्रल उल्टे जुड़े हैं');
+   else if(l===L&&m===N){if(t==='ext'&&!c.on)part.push(nm+' का स्विच बंद है');else ok.push(nm+' में बिजली आ रही है)'.replace(')',''))}
+   else if(!touched(c,['L','N','E']))part.push(nm+' अभी किसी तार से नहीं जुड़ा');
+   else part.push(nm+' का कनेक्शन अधूरा है');
+   if(t!=='sock2'&&touched(c,['L','N','E'])&&f(c.id+'.E')!==E)bad.push(nm+' का अर्थ नहीं जुड़ा है, अर्थ ज़रूर जोड़िए');
+  }
+ });
+ if(bad.length)return'ध्यान दीजिए, गड़बड़ मिली है। '+bad.join('। ')+'।'+(part.length?' इसके अलावा, '+part.join('। ')+'।':'');
+ if(part.length)return'अब तक के कनेक्शन सही हैं, लेकिन कुछ अधूरा है। '+part.join('। ')+'।'+(ok.length?' '+ok.join('। ')+'।':'');
+ if(ok.length)return'बहुत बढ़िया! सारे कनेक्शन सही हैं। '+ok.join('। ')+'।';
+ return'अभी कोई कनेक्शन पूरा नहीं हुआ है। फेज़ को स्विच से होकर बल्ब या सॉकेट तक, और न्यूट्रल को वापस सप्लाई तक जोड़िए।';
+}
+function pickVoice(){
+ var v=('speechSynthesis' in window)?speechSynthesis.getVoices():[];
+ VO=v.filter(function(x){return/^hi/i.test(x.lang)})[0]||v.filter(function(x){return/en[-_]IN/i.test(x.lang)})[0]||null;
+}
+function say(t){
+ document.getElementById('vbox').textContent=t;lastSpoken=t;
+ var note=document.getElementById('vnote');
+ if(!('speechSynthesis' in window)){note.textContent='Is browser me awaaz (text-to-speech) support nahi hai. Chrome ya Edge use karo.';return}
+ pickVoice();
+ note.textContent=(VO&&/^hi/i.test(VO.lang))?'':'Is device par Hindi voice nahi mili. Phone ki Settings me Text-to-speech me Hindi (India) voice install karo.';
+ try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(t);u.lang=VO?VO.lang:'hi-IN';if(VO){try{u.voice=VO}catch(e2){}}u.rate=.95;speechSynthesis.speak(u)}catch(e){}
+}
+function autoSpeak(){if(drag||pending||wdrag)return;var t=voiceText();if(t!==lastSpoken)say(t)}
+if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=pickVoice;
+document.getElementById('vsay').onclick=function(){say(voiceText())};
+document.getElementById('vstop').onclick=function(){if('speechSynthesis' in window)speechSynthesis.cancel()};
+document.getElementById('vauto').onclick=function(){
+ voiceOn=!voiceOn;this.setAttribute('aria-pressed',voiceOn);this.textContent='Auto voice: '+(voiceOn?'ON':'OFF');
+ if(voiceOn)say(voiceText());else if('speechSynthesis' in window)speechSynthesis.cancel();
+};
 var cvb=document.getElementById('cv'),zoom=1,pan=null;
 function setZoom(z){zoom=Math.max(.4,Math.min(2.4,z));svg.style.width=Math.round(CW*zoom)+'px'}
 var userZoom=false,rzT=null;
