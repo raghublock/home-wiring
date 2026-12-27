@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switch Board Wiring Designer</title>
+<style>
+:root{--bg:#f3f1ec;--panel:#fff;--ink:#1d2229;--muted:#5d6670;--line:#d9d5cb;--phase:#d32020;--neutral:#111;--earth:#1fa53c;--glow:#f2b705;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--panel:#1d2127;--ink:#eceae4;--muted:#9aa3ac;--line:#323840;--phase:#d32020;--neutral:#111;--earth:#1fa53c;--glow:#ffd24a;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding:0 14px 30px}
+h1{font-family:Georgia,serif;font-size:clamp(1.6rem,4.5vw,2.4rem);margin:26px 0 4px}
+h2{font-family:Georgia,serif;font-size:1.2rem;margin:22px 0 8px}
+.sub{color:var(--muted);margin:0 0 14px}
+.bar{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar b{font-size:.9rem;margin-right:2px}
+button{font:inherit;border:1px solid var(--line);background:transparent;color:var(--ink);padding:7px 12px;border-radius:8px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;border:1px solid rgba(128,128,128,.7)}
+#cv{overflow:auto;max-height:78vh;border:1px solid var(--line);border-radius:12px;background:#e3dccb}
+svg{display:block;max-width:none;height:auto;touch-action:none;user-select:none;background:radial-gradient(ellipse at 30% 20%,#efe9da,#d9d1bd 70%,#cbc2ab)}
+.cap{font-size:12px;font-weight:bold;pointer-events:none}
+.comp{cursor:grab}
+.sel .pl{stroke:#f2b705;stroke-width:4}
+.term{cursor:crosshair;fill:transparent}.term:hover,.pend{stroke:#f2b705;stroke-width:3}
+.wire,.flow,.wsel{pointer-events:none}
+.wire{fill:none;stroke-linejoin:round;stroke-linecap:round}
+.wsel{fill:none;stroke:#f2b705;stroke-width:14;opacity:.5;stroke-linejoin:round}
+.hit{fill:none;stroke:transparent;stroke-width:18;cursor:grab}
+.flow{fill:none;stroke:#fff;stroke-width:3;opacity:.9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:.1 17.9;animation:fl .6s linear infinite}
+@keyframes fl{to{stroke-dashoffset:-18}}
+.lb{font-size:11px;fill:#4a4438;pointer-events:none;font-weight:bold}
+.cl{font-size:13px;font-weight:bold;fill:#3b3528;pointer-events:none}
+.pt{transform-box:fill-box;transform-origin:center;animation:burst .9s ease-out both;pointer-events:none}
+@keyframes burst{0%{transform:translate(0,0) scale(1.4);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
+.fb{transform-box:fill-box;transform-origin:center;animation:fbk .55s ease-out both;pointer-events:none}
+@keyframes fbk{0%{transform:scale(.2);opacity:1}100%{transform:scale(3.4);opacity:0}}
+@media (prefers-reduced-motion:reduce){.flow{animation:none}}
+#msgs,#tblbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}
+#msgs p{margin:3px 0}.ok{color:var(--earth)}.no{color:var(--bad)}
+table{border-collapse:collapse;width:100%;font-size:.93rem}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}
+tr[data-w]{cursor:pointer}tr[data-w]:hover{background:rgba(242,183,5,.15)}
+.help{color:var(--muted);font-size:.92rem;margin-top:12px}.help li{margin:3px 0}
+@media print{.bar,.help,h1+.sub{display:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Switch Board Wiring Designer</h1>
+<p class="sub">Apna board plan karo: kitne bhi switch, socket aur bulb lagao. Wire apne aap ek doosre ko kaate bina route hoti hain aur har wire ka number dikhta hai.</p>
+
+<div class="bar" role="group" aria-label="Component add karo">
+  <b>Add:</b>
+  <button data-add="switch">Switch</button>
+  <button data-add="sock2">2-pin socket</button>
+  <button data-add="sock5">5-pin socket</button>
+  <button data-add="bulb">Bulb (naya)</button>
+  <button data-add="supply">Supply 230V (baad me)</button>
+</div>
+<div class="bar" role="group" aria-label="Wire ka colour">
+  <b>Wire colour (auto):</b>
+  <button data-col="L" aria-pressed="true"><span class="dot" style="background:var(--phase)"></span>Phase</button>
+  <button data-col="N" aria-pressed="false"><span class="dot" style="background:var(--neutral)"></span>Neutral</button>
+  <button data-col="E" aria-pressed="false"><span class="dot" style="background:var(--earth)"></span>Earth</button>
+  <span style="flex:1"></span>
+  <button id="del">Selected delete</button>
+  <button id="rv">Wire auto-route</button>
+  <button id="ex">Example</button>
+  <button id="clr">Sab saaf</button>
+</div>
+<div class="bar" role="group" aria-label="Save aur export">
+  <b>Board:</b>
+  <button id="png">Image save (PNG)</button>
+  <button id="sv">File save (.json)</button>
+  <button id="op">File open</button>
+  <button id="pr">Print</button>
+  <span style="flex:1"></span><b>Zoom:</b><button id="zo" aria-label="Zoom out">−</button><button id="zf">Fit</button><button id="zi" aria-label="Zoom in">+</button>
+  <input type="file" id="fo" accept=".json,application/json" hidden>
+</div>
+
+<div id="cv"><svg id="svg" viewBox="0 0 1200 760" role="application" aria-label="Wiring canvas"></svg></div>
+<p class="sub" style="margin:8px 0 0"><span class="dot" style="background:var(--phase)"></span><b>L</b> = Phase (laal) &nbsp; <span class="dot" style="background:var(--neutral)"></span><b>N</b> = Neutral (kala) &nbsp; <span class="dot" style="background:var(--earth)"></span><b>E</b> = Earth (hara) &nbsp; Khali jagah pakad kar khiskane se canvas hilta hai.</p>
+<div id="msgs" aria-live="polite"></div>
+
+<h2>Wiring list: kaunsa wire kahan se kahan jud raha hai</h2>
+<div id="tblbox"></div>
+
+<ul class="help">
+  <li>Component pakad kar khiskao. Switch par ek click karo to ON/OFF hoga.</li>
+  <li>Wire jodne ke liye colour chuno. <b>Mouse se:</b> ek terminal (brass screw) se pakad kar doosre terminal tak kheencho. <b>Touch se:</b> ek terminal par tap, phir doosre par tap. Wire khud raasta dhoondh legi.</li>
+  <li><b>Wire ka colour apne aap lagta hai:</b> jo wire Phase se judi hai wo <b>laal</b>, Neutral se judi wo <b>kali</b>, aur Earth se judi wo <b>hari</b> dikhti hai (socket aur supply ke L, N, E terminal ke hisaab se).</li>
+  <li><b>Wire ka raasta badalna:</b> wire ko pakad kar kheencho. Jahan chhodoge wahin se wire guzregi. Wapas automatic karne ke liye wire select karke <b>Wire auto-route</b> dabao.</li>
+  <li>Wire ya component click karke select karo, phir <b>Selected delete</b> dabao (ya Delete key). Table ki row click karne se bhi wire select hoti hai.</li>
+  <li>Phase se Neutral seedha jud gaya to short circuit hoga aur us net ke bulb phat jayenge. Naya bulb add karna padega.</li>
+  <li>Supply abhi nahi jodni to mat jodo. Board ready hone par <b>Supply 230V</b> add karke L, N, E jodo.</li>
+</ul>
+</div>
+
+<script>
+(function(){
+var svg=document.getElementById('svg');
+var CW=1200,CH=760,G=10,GW=CW/G,GH=CH/G;
+var DEF={
+ supply:{w:140,h:110,t:{L:[140,30,1,0],N:[140,60,1,0],E:[140,90,1,0]},name:'Supply'},
+ bulb:{w:60,h:70,t:{'1':[30,0,0,-1],'2':[30,70,0,1]},name:'Bulb'},
+ 'switch':{w:70,h:60,t:{A:[0,30,-1,0],B:[70,30,1,0]},name:'Switch'},
+ sock2:{w:100,h:80,t:{N:[0,40,-1,0],L:[100,40,1,0]},name:'2-pin socket'},
+ sock5:{w:140,h:110,t:{E:[70,0,0,-1],N:[0,60,-1,0],L:[140,60,1,0]},name:'5-pin socket'}
+};
+var WC={L:'#dc1c1c',N:'#000000',E:'#1fa53c'};
+var FAM={L:['#d32020','#ef6c00','#8e1b1b','#e0457b','#b5121b'],N:['#0d0d0d','#505560','#1f2d44','#4a3426'],E:['#1fa53c','#0b6b2b','#7bc62d','#16a39a']};
+var EC={};
+function ec(w){return EC[w.id]||w.col}
+function wc(w){return WC[ec(w)]}
+function calcColours(){
+ var par={};function f(k){if(!(k in par))par[k]=k;while(par[k]!==k){par[k]=par[par[k]];k=par[k]}return k}
+ function u(a,b){par[f(a)]=f(b)}
+ wires.forEach(function(w){u(w.a.join('.'),w.b.join('.'))});
+ comps.forEach(function(c){if(c.type==='switch')u(c.id+'.A',c.id+'.B')});
+ var tyn={};
+ comps.forEach(function(c){if(c.type==='supply'||c.type.indexOf('sock')===0)Object.keys(DEF[c.type].t).forEach(function(k){var r=f(c.id+'.'+k);(tyn[r]=tyn[r]||{})[k]=1})});
+ EC={};
+ wires.forEach(function(w){var t=tyn[f(w.a.join('.'))],ks=t?Object.keys(t):[];EC[w.id]=ks.length===1?ks[0]:w.col});
+}
+var CN={L:'Phase (laal)',N:'Neutral (kala)',E:'Earth (hara)'};
+var TN={L:'Phase L',N:'Neutral N',E:'Earth E'};
+var DEFS='<defs>'+
+'<linearGradient id="wb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ece6d6"/><stop offset="1" stop-color="#d4ccb8"/></linearGradient>'+
+'<filter id="nz"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .38 0 0 0 0 .33 0 0 0 0 .25 0 0 0 .55 0"/></filter>'+
+'<filter id="sh" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="3" dy="5" stdDeviation="3.5" flood-color="#2a1c06" flood-opacity=".4"/></filter>'+
+'<linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#ebe8e0"/><stop offset="1" stop-color="#cfcabe"/></linearGradient>'+
+'<linearGradient id="pi" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d8d4ca"/><stop offset="1" stop-color="#f6f4ef"/></linearGradient>'+
+'<linearGradient id="pr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdfdfb"/><stop offset="1" stop-color="#d6d2c8"/></linearGradient>'+
+'<linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9aa0a8"/><stop offset=".5" stop-color="#686e77"/><stop offset="1" stop-color="#454a52"/></linearGradient>'+
+'<radialGradient id="br" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff2b0"/><stop offset=".5" stop-color="#d4a017"/><stop offset="1" stop-color="#7a5a10"/></radialGradient>'+
+'<radialGradient id="gl" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".5" stop-color="#e0edf5" stop-opacity=".4"/><stop offset="1" stop-color="#9fbccc" stop-opacity=".35"/></radialGradient>'+
+'<radialGradient id="hal"><stop offset="0" stop-color="#ffe680" stop-opacity=".95"/><stop offset=".45" stop-color="#ffd24a" stop-opacity=".4"/><stop offset="1" stop-color="#ffd24a" stop-opacity="0"/></radialGradient>'+
+'<radialGradient id="ho" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="#050505"/><stop offset="1" stop-color="#3a3a3a"/></radialGradient>'+
+'</defs>';
+var comps=[],wires=[],sel=null,pending=null,drag=null,wdrag=null,downT=false,col='L',nid=1,mouse=[0,0],CM={},routes=[],sigC='',blastTimer=null;
+
+function mk(type,x,y,on){var n=1;comps.forEach(function(k){if(k.type===type&&k.n>=n)n=k.n+1});var c={id:'c'+(nid++),type:type,n:n,x:x,y:y,on:!!on};comps.push(c);return c}
+function idx(){CM={};comps.forEach(function(c){CM[c.id]=c})}
+function cname(c){return c.type==='supply'?'Supply':DEF[c.type].name+' '+c.n}
+function tname(r){var c=CM[r[0]];if(!c)return'?';var k=r[1];return cname(c)+' – '+((c.type==='supply'||c.type.indexOf('sock')===0)?(TN[k]||k):'terminal '+k)}
+function pos(r){var c=CM[r[0]],t=DEF[c.type].t[r[1]];return[c.x+t[0],c.y+t[1]]}
+function tdir(r){var t=DEF[CM[r[0]].type].t[r[1]];return[t[2],t[3]]}
+function addWire(a,b,cl){wires.push({id:'w'+(nid++),a:a,b:b,col:cl})}
+function clamp(c){var d=DEF[c.type];c.x=Math.max(20,Math.min(CW-d.w-20,Math.round(c.x/G)*G));c.y=Math.max(20,Math.min(CH-d.h-40,Math.round(c.y/G)*G))}
+
+function freeSpot(type){
+ var d=DEF[type],x0=type==='supply'?20:200;
+ for(var y=40;y<=CH-d.h-50;y+=20)for(var x=x0;x<=CW-d.w-30;x+=20){
+  var ok=comps.every(function(c){var e=DEF[c.type];return x+d.w+50<c.x||x>c.x+e.w+50||y+d.h+50<c.y||y>c.y+e.h+60});
+  if(ok)return[x,y];
+ }
+ return[x0,40];
+}
+
+function analyze(){
+ var par={};function f(k){if(!(k in par))par[k]=k;while(par[k]!==k){par[k]=par[par[k]];k=par[k]}return k}
+ function u(a,b){par[f(a)]=f(b)}
+ var key=function(r){return r[0]+'.'+r[1]};
+ wires.forEach(function(w){u(key(w.a),key(w.b))});
+ comps.forEach(function(c){if(c.type==='switch'&&c.on)u(c.id+'.A',c.id+'.B')});
+ var sup=comps.filter(function(c){return c.type==='supply'})[0];
+ var R={sup:!!sup,f:f,lit:{},warns:[],info:[],active:false,short:false};
+ if(!sup)return R;
+ var L=f(sup.id+'.L'),N=f(sup.id+'.N'),E=f(sup.id+'.E');R.L=L;R.N=N;R.E=E;
+ if(L===N){R.short=true;R.warns.push('Short circuit! Phase aur Neutral bina load ke seedhe jud gaye hain.')}
+ else comps.forEach(function(c){
+  var n=cname(c);
+  if(c.type==='bulb'&&!c.blown){
+   var a=f(c.id+'.1'),b=f(c.id+'.2');
+   if((a===L&&b===N)||(a===N&&b===L)){R.lit[c.id]=1;R.active=true}
+  }
+  if(c.type==='sock2'||c.type==='sock5'){
+   var l=f(c.id+'.L'),m=f(c.id+'.N');
+   if(l===L&&m===N){R.lit[c.id]=1;R.active=true}
+   else if(l===N&&m===L){R.lit[c.id]=1;R.active=true;R.warns.push(n+' me Phase aur Neutral ulte jude hain (L terminal ko Phase se jodo).')}
+   else if(l===L||m===N){R.info.push(n+' abhi poora connected nahi hai (ya switch OFF hai).')}
+   if(c.type==='sock5'&&f(c.id+'.E')!==E)R.warns.push(n+' ka Earth terminal supply ke Earth se nahi juda.')
+  }
+  if(c.type==='switch'&&(f(c.id+'.A')===N||f(c.id+'.B')===N))R.warns.push(n+' Neutral wire par laga hai. Switch hamesha Phase par lagao.')
+ });
+ var bad=0;wires.forEach(function(w){var n=f(key(w.a)),e=n===L?'L':n===N?'N':n===E?'E':null;if(e&&e!==(EC[w.id]||w.col))bad++});
+ if(bad)R.warns.push(bad+' wire ka colour galat hai (Phase laal, Neutral kala, Earth hara hona chahiye).');
+ return R;
+}
+
+/* ---------- auto routing (wires do not overlap, crossings use hops) ---------- */
+var DX=[1,0,-1,0],DY=[0,1,0,-1];
+function dirIdx(dx,dy){return dx===1?0:dy===1?1:dx===-1?2:3}
+function astar(s,g,d0,cl,blocked,occH,occV,relax){
+ var W=GW+1,N=W*(GH+1)*4,cost=new Float32Array(N).fill(Infinity),par=new Int32Array(N).fill(-1),heap=[];
+ function push(f,k){heap.push([f,k]);var i=heap.length-1;while(i>0){var p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;var t=heap[p];heap[p]=heap[i];heap[i]=t;i=p}}
+ function pop(){var top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;var i=0,n=heap.length;for(;;){var l=2*i+1,r=l+1,m=i;if(l<n&&heap[l][0]<heap[m][0])m=l;if(r<n&&heap[r][0]<heap[m][0])m=r;if(m===i)break;var t=heap[m];heap[m]=heap[i];heap[i]=t;i=m}}return top}
+ var sk=(s[1]*W+s[0])*4+dirIdx(d0[0],d0[1]);cost[sk]=0;push(Math.abs(s[0]-g[0])+Math.abs(s[1]-g[1]),sk);
+ while(heap.length){
+  var top=pop(),k=top[1],d=k&3,pi=k>>2,x=pi%W,y=(pi-x)/W,c0=cost[k];
+  if(x===g[0]&&y===g[1]){var out=[];for(var q=k;q!==-1;q=par[q]){var p2=q>>2;out.push([p2%W,(p2-p2%W)/W])}return out.reverse()}
+  if(c0+Math.abs(x-g[0])+Math.abs(y-g[1])<top[0]-1e-6)continue;
+  var ck=x+','+y;
+  for(var nd=0;nd<4;nd++){
+   if(nd===((d+2)&3))continue;
+   var nx=x+DX[nd],ny=y+DY[nd];
+   if(nx<0||ny<0||nx>GW||ny>GH)continue;
+   var nk=nx+','+ny;
+   if(blocked[nk]&&!(nx===g[0]&&ny===g[1]))continue;
+   var st=1,o;
+   if(nd!==d){st+=6;o=(nd&1)?occV[ck]:occH[ck];if(o){if(!relax||o!==cl)continue;st+=6}}
+   var same=(nd&1)?occV[nk]:occH[nk],perp=(nd&1)?occH[nk]:occV[nk];
+   if(same){if(!relax||same!==cl||perp)continue;st+=6}
+   if((nd&1)?(occV[(nx-1)+','+ny]||occV[(nx+1)+','+ny]):(occH[nx+','+(ny-1)]||occH[nx+','+(ny+1)]))st+=4;
+   if(perp)st+=(perp===cl?12:40);
+   var ns=c0+st,nsk=(ny*W+nx)*4+nd;
+   if(ns<cost[nsk]){cost[nsk]=ns;par[nsk]=k;push(ns+Math.abs(nx-g[0])+Math.abs(ny-g[1]),nsk)}
+  }
+ }
+ return null;
+}
+function elbowPts(a,b){var mx=Math.round((a[0]+b[0])/2/G)*G;return[a,[mx,a[1]],[mx,b[1]],b]}
+function computeRoutes(){
+ var occH={},occV={},blocked={};
+ comps.forEach(function(c){
+  var d=DEF[c.type],x0=c.x/G,y0=c.y/G,x1=x0+d.w/G,y1=y0+d.h/G,x,y;
+  for(x=x0;x<=x1;x++)for(y=y0;y<=y1;y++)blocked[x+','+y]=1;
+  if(c.type==='bulb'){for(x=x0+6;x<=x0+13;x++)for(y=y0+1;y<=y0+5;y++)blocked[x+','+y]=1}
+  else for(x=x0;x<=x1;x++)for(y=y1+1;y<=y1+2;y++)blocked[x+','+y]=1;
+ });
+ routes=wires.map(function(w){
+  var a=pos(w.a),b=pos(w.b),da=tdir(w.a),db=tdir(w.b);
+  var s=[a[0]/G,a[1]/G],e=[s[0]+da[0],s[1]+da[1]],t=[b[0]/G,b[1]/G],g=[t[0]+db[0],t[1]+db[1]];
+  var path=null;
+  if(w.via){var m=[Math.round(w.via[0]/G),Math.round(w.via[1]/G)];
+   if(!blocked[m[0]+','+m[1]]&&m[0]>0&&m[1]>0&&m[0]<GW&&m[1]<GH){
+    var p1=astar(e,m,da,w.col,blocked,occH,occV);
+    if(p1){var q1=p1.length>1?p1[p1.length-1]:null,q0=p1.length>1?p1[p1.length-2]:null,ad=q0?[Math.sign(q1[0]-q0[0]),Math.sign(q1[1]-q0[1])]:da;
+     var p2=astar(m,g,ad,w.col,blocked,occH,occV);
+     if(p2)path=p1.concat(p2.slice(1))}}}
+  if(!path)path=astar(e,g,da,w.col,blocked,occH,occV,false);
+  if(!path)path=astar(e,g,da,w.col,blocked,occH,occV,true);
+  if(!path)return{p:elbowPts(a,b),hops:{}};
+  var nodes=[s].concat(path,[t]),hops={},i;
+  for(i=1;i<nodes.length-1;i++){
+   var pr=nodes[i-1],p=nodes[i],nx=nodes[i+1],k=p[0]+','+p[1];
+   var hz=pr[1]===p[1]&&nx[1]===p[1],vt=pr[0]===p[0]&&nx[0]===p[0];
+   if((hz&&occV[k]&&!occH[k])||(vt&&occH[k]&&!occV[k]))hops[i]=1;
+  }
+  for(i=1;i<nodes.length-1;i++){
+   var pr2=nodes[i-1],p2=nodes[i],nx2=nodes[i+1],k2=p2[0]+','+p2[1];
+   if(pr2[1]===p2[1]||nx2[1]===p2[1])occH[k2]=w.col;
+   if(pr2[0]===p2[0]||nx2[0]===p2[0])occV[k2]=w.col;
+  }
+  return{p:nodes.map(function(n){return[n[0]*G,n[1]*G]}),hops:hops};
+ });
+}
+function toPath(r){
+ var p=r.p,d='M'+p[0][0]+' '+p[0][1];
+ for(var i=1;i<p.length;i++){
+  var q=p[i],pr=p[i-1],nx=p[i+1];
+  if(r.hops[i]){var dx=Math.sign(q[0]-pr[0]),dy=Math.sign(q[1]-pr[1]);d+='L'+(q[0]-dx*7)+' '+(q[1]-dy*7)+'A7 7 0 0 '+((dx>0||dy>0)?1:0)+' '+(q[0]+dx*7)+' '+(q[1]+dy*7)}
+  else if(!nx||(nx[0]-q[0])*(q[1]-pr[1])!==(nx[1]-q[1])*(q[0]-pr[0]))d+='L'+q[0]+' '+q[1];
+ }
+ return d;
+}
+function pointAt(p,dist){
+ var acc=0;
+ for(var i=1;i<p.length;i++){var a=p[i-1],b=p[i],l=Math.abs(b[0]-a[0])+Math.abs(b[1]-a[1]);if(l&&acc+l>=dist){var f=(dist-acc)/l;return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}acc+=l}
+ return p[p.length-1];
+}
+function sig(){return JSON.stringify([comps.map(function(c){return[c.id,c.type,c.x,c.y]}),wires.map(function(w){return[w.a,w.b,w.col,w.via]})])}
+
+/* ---------- drawing ---------- */
+function cable(d,cl,live,selected,preview){
+ var s='';
+ if(selected)s+='<path class="wsel" d="'+d+'"/>';
+ s+='<path class="wire" d="'+d+'" transform="translate(2 3)" stroke="rgba(40,25,5,.3)" style="stroke-width:8"/>';
+ s+='<path class="wire" d="'+d+'" stroke="'+cl+'" style="stroke-width:7"'+(preview?' opacity=".6"':'')+'/>';
+ s+='<path class="wire" d="'+d+'" transform="translate(-1.5 -1.5)" stroke="rgba(255,255,255,.3)" style="stroke-width:2"/>';
+ if(live)s+='<path class="flow" d="'+d+'"/>';
+ return s;
+}
+function badge(p,n,cl){return'<g pointer-events="none"><circle cx="'+p[0]+'" cy="'+p[1]+'" r="9" fill="#fffdf5" stroke="'+cl+'" stroke-width="2.5"/><text x="'+p[0]+'" y="'+(p[1]+3.6)+'" text-anchor="middle" font-size="10" font-weight="bold" fill="#222">'+n+'</text></g>'}
+function hole(x,y,r){return'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="url(#ho)" stroke="#a9a59a" stroke-width="1.2"/>'}
+function led(x,y,on){return(on?'<circle cx="'+x+'" cy="'+y+'" r="9" fill="#46e05a" opacity=".35"/>':'')+'<circle cx="'+x+'" cy="'+y+'" r="3.5" fill="'+(on?'#46e05a':'#9aa09a')+'" stroke="#6e726c" stroke-width=".8"/>'}
+function tag(x,y,k){return'<text class="lb" x="'+x+'" y="'+y+'" text-anchor="middle" style="fill:'+(k==='L'?'#b3261e':k==='E'?'#2e8b3d':'#222')+'">'+k+'</text>'}
+function bdg(x,y,k){return'<g pointer-events="none"><circle cx="'+x+'" cy="'+y+'" r="10" fill="'+WC[k]+'" stroke="#fff" stroke-width="1.8"/><text x="'+x+'" y="'+(y+4.5)+'" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">'+k+'</text></g>'}
+function blast(el){
+ var o='<circle class="fb" cx="30" cy="28" r="22" fill="#ffd24a" style="animation-delay:-'+el+'ms"/>';
+ for(var i=0;i<16;i++){var a=i*Math.PI/8,ds=50+(i%3)*24;o+='<circle class="pt" cx="30" cy="28" r="'+(3+i%3)+'" fill="'+(i%2?'#ff7a00':'#ffd24a')+'" style="--dx:'+Math.round(Math.cos(a)*ds)+'px;--dy:'+Math.round(Math.sin(a)*ds)+'px;animation-delay:-'+el+'ms"/>'}
+ for(var j=0;j<7;j++){var b=j*0.9+0.3,dd=60+(j%3)*20;o+='<path class="pt" d="M30 28l7-3-2 8z" fill="rgba(190,220,240,.85)" style="--dx:'+Math.round(Math.cos(b)*dd)+'px;--dy:'+Math.round(Math.sin(b)*dd)+'px;animation-delay:-'+el+'ms"/>'}
+ return o;
+}
+
+function drawC(c,A){
+ var d=DEF[c.type],lit=A.lit[c.id],isSel=sel&&sel.k==='c'&&sel.id===c.id;
+ var s='<g class="comp'+(isSel?' sel':'')+'" data-c="'+c.id+'" transform="translate('+c.x+' '+c.y+')"'+(drag&&drag.moved?'':' filter="url(#sh)"')+'>';
+ if(c.type==='supply'){
+  s+='<rect class="pl" width="140" height="110" rx="7" fill="url(#mg)" stroke="#2b2f34" stroke-width="2"/>'+
+  '<rect x="8" y="8" width="62" height="28" rx="3" fill="#ebe7da"/><text x="39" y="20" text-anchor="middle" font-size="9" font-weight="bold" fill="#333">MAINS</text><text x="39" y="31" text-anchor="middle" font-size="10" font-weight="bold" fill="#b3261e">230V AC</text>'+
+  '<rect x="12" y="46" width="34" height="46" rx="3" fill="#f4f2ec" stroke="#8a867b"/><rect x="21" y="52" width="16" height="22" rx="2" fill="#26282c"/><rect x="23" y="54" width="12" height="8" rx="1" fill="#4a4d54"/><text x="29" y="86" text-anchor="middle" font-size="8" fill="#555">MCB</text>';
+ }else if(c.type==='bulb'){
+  if(lit)s+='<circle cx="30" cy="30" r="64" fill="url(#hal)" pointer-events="none"/>';
+  s+='<line x1="30" y1="0" x2="30" y2="10" stroke="#8a8f96" stroke-width="3"/><line x1="30" y1="62" x2="30" y2="70" stroke="#8a8f96" stroke-width="3"/>'+bdg(54,4,'L')+bdg(54,66,'N');
+  if(c.blown){
+   s+='<circle class="pl" cx="30" cy="28" r="20" fill="#2b2724" stroke="#6b6560" stroke-width="1.5"/><path d="M30 9L25 20L35 27L27 40M35 27L45 31" fill="none" stroke="#b9b4ac" stroke-width="1.3" pointer-events="none"/><path d="M24 44V36M36 44V38" stroke="#555" stroke-width="1.5" pointer-events="none"/>'+
+   '<rect x="22" y="46" width="16" height="18" rx="2" fill="#5b4a22" stroke="#3a2d10"/><path d="M22 51H38M22 55H38M22 59H38" stroke="#3a2d10" stroke-width="1"/>';
+  }else{
+   s+=(lit?'<circle cx="30" cy="28" r="19" fill="#fff3a0"/>':'')+
+   '<circle class="pl" cx="30" cy="28" r="20" fill="url(#gl)" stroke="rgba(110,130,145,.75)" stroke-width="1.5"/>'+
+   '<path d="M24 44V31l3-6 3 6 3-6 3 6V44" fill="none" stroke="'+(lit?'#ff8a00':'#6b6b6b')+'" stroke-width="'+(lit?2.5:1.5)+'" pointer-events="none"/>'+
+   '<rect x="22" y="46" width="16" height="18" rx="2" fill="url(#br)" stroke="#6b4e16"/><path d="M22 51H38M22 55H38M22 59H38" stroke="#6b4e16" stroke-width="1"/>';
+  }
+ }else if(c.type==='switch'){
+  s+='<line x1="0" y1="30" x2="14" y2="30" stroke="#8a8f96" stroke-width="4"/><line x1="56" y1="30" x2="70" y2="30" stroke="#8a8f96" stroke-width="4"/>'+
+  '<rect class="pl" x="14" y="0" width="42" height="60" rx="7" fill="url(#pg)" stroke="#bdb8ac"/>'+
+  '<rect x="18" y="4" width="34" height="52" rx="5" fill="url(#pi)" pointer-events="none"/>'+
+  '<rect x="22" y="8" width="26" height="44" rx="4" fill="url(#pr)" stroke="#b5b0a4" pointer-events="none"/>'+
+  '<rect x="22" y="'+(c.on?8:30)+'" width="26" height="22" rx="3" fill="rgba(60,50,30,.2)" pointer-events="none"/>'+
+  '<text class="lb" x="35" y="26" text-anchor="middle" style="fill:#8a8478">I</text><text class="lb" x="35" y="46" text-anchor="middle" style="fill:#8a8478">O</text>'+bdg(7,10,'L')+bdg(63,10,'L')+'<text class="cap" x="7" y="54" text-anchor="middle" style="fill:#b3261e">in</text><text class="cap" x="63" y="54" text-anchor="middle" style="fill:#b3261e">out</text>';
+ }else if(c.type==='sock2'){
+  s+='<line x1="0" y1="40" x2="10" y2="40" stroke="#8a8f96" stroke-width="4"/><line x1="90" y1="40" x2="100" y2="40" stroke="#8a8f96" stroke-width="4"/>'+
+  '<rect class="pl" x="10" y="0" width="80" height="80" rx="10" fill="url(#pg)" stroke="#bdb8ac"/><rect x="17" y="7" width="66" height="66" rx="8" fill="url(#pi)" pointer-events="none"/>'+
+  hole(37,34,6)+hole(63,34,6)+bdg(37,60,'N')+bdg(63,60,'L')+led(72,17,lit);
+ }else{
+  s+='<line x1="70" y1="0" x2="70" y2="8" stroke="#8a8f96" stroke-width="4"/><line x1="0" y1="60" x2="10" y2="60" stroke="#8a8f96" stroke-width="4"/><line x1="130" y1="60" x2="140" y2="60" stroke="#8a8f96" stroke-width="4"/>'+
+  '<rect class="pl" x="10" y="8" width="120" height="102" rx="10" fill="url(#pg)" stroke="#bdb8ac"/><rect x="18" y="16" width="104" height="86" rx="8" fill="url(#pi)" pointer-events="none"/>'+
+  hole(70,38,7)+hole(52,64,5)+hole(88,64,5)+hole(60,90,4)+hole(80,90,4)+
+  bdg(92,38,'E')+bdg(32,64,'N')+bdg(108,64,'L')+led(112,28,lit);
+ }
+ var rr=c.type==='bulb'?6:9;
+ Object.keys(d.t).forEach(function(k){
+  var t=d.t[k],pe=pending&&pending[0]===c.id&&pending[1]===k;
+  s+='<circle cx="'+t[0]+'" cy="'+t[1]+'" r="'+rr+'" fill="url(#br)" stroke="#6b4e16" stroke-width="1.5" pointer-events="none"/>'+
+     '<line x1="'+(t[0]-rr*.55)+'" y1="'+(t[1]-rr*.25)+'" x2="'+(t[0]+rr*.55)+'" y2="'+(t[1]+rr*.25)+'" stroke="#4a3608" stroke-width="1.8" pointer-events="none"/>';
+  if(c.type==='supply')s+=bdg(t[0]-20,t[1],k)+'<text x="'+(t[0]-34)+'" y="'+(t[1]+4)+'" text-anchor="end" font-size="12" font-weight="bold" fill="#fff" pointer-events="none">'+({L:'Phase',N:'Neutral',E:'Earth'})[k]+'</text>';
+  s+='<circle class="term'+(pe?' pend':'')+'" data-t="'+c.id+'.'+k+'" cx="'+t[0]+'" cy="'+t[1]+'" r="16"/>';
+ });
+ s+=c.type==='bulb'?'<text class="cl" x="68" y="32">'+cname(c)+(c.blown?' (phata)':'')+'</text>':'<text class="cl" x="'+(d.w/2)+'" y="'+(d.h+22)+'" text-anchor="middle">'+cname(c)+'</text>';
+ return s+'</g>';
+}
+
+function render(simple){
+ idx();
+ calcColours();
+ var A=analyze(),now=Date.now(),newBlast=false;
+ if(A.short)comps.forEach(function(c){
+  if(c.type==='bulb'&&!c.blown&&(A.f(c.id+'.1')===A.L||A.f(c.id+'.2')===A.L)){c.blown=true;c.blastAt=now;newBlast=true}
+ });
+ if(newBlast){clearTimeout(blastTimer);blastTimer=setTimeout(function(){render()},1000)}
+ var h=DEFS;
+ var rs;
+ if(simple==='wire'&&routes.length===wires.length){rs=routes.slice();wires.forEach(function(w,i){if(wdrag&&w.id===wdrag.id&&w.via){var a=pos(w.a),b=pos(w.b);rs[i]={p:[a].concat(elbowPts(a,w.via).slice(1),elbowPts(w.via,b).slice(1)),hops:{}}}})}
+ else if(simple)rs=wires.map(function(w){return{p:elbowPts(pos(w.a),pos(w.b)),hops:{}}});
+ else{var sg=sig();if(sg!==sigC||routes.length!==wires.length){try{computeRoutes()}catch(err){routes=wires.map(function(w){return{p:elbowPts(pos(w.a),pos(w.b)),hops:{}}})}sigC=sg}rs=routes}
+ wires.forEach(function(w,i){
+  var n=A.f?A.f(w.a[0]+'.'+w.a[1]):0,live=A.active&&!A.short&&(n===A.L||n===A.N),d=toPath(rs[i]);
+  h+=cable(d,wc(w),live,sel&&sel.k==='w'&&sel.id===w.id)+'<path class="hit" data-w="'+w.id+'" d="'+d+'"/>';
+ });
+ comps.forEach(function(c){h+=drawC(c,A)});
+ var tc={};
+ wires.forEach(function(w,i){
+  var ka=w.a.join('.'),kb=w.b.join('.'),ia=tc[ka]||0,ib=tc[kb]||0;tc[ka]=ia+1;tc[kb]=ib+1;
+  h+=badge(pointAt(rs[i].p,32+ia*12),i+1,wc(w))+badge(pointAt(rs[i].p.slice().reverse(),32+ib*12),i+1,wc(w));
+ });
+ comps.forEach(function(c){if(c.type==='bulb'&&c.blown&&c.blastAt&&now-c.blastAt<950)h+='<g transform="translate('+c.x+' '+c.y+')">'+blast(now-c.blastAt)+'</g>'});
+ if(pending)h+='<g pointer-events="none">'+cable(toPath({p:elbowPts(pos(pending),mouse),hops:{}}),WC[col],false,false,true)+'</g>';
+ svg.innerHTML=h;
+ if(simple)return;
+ var m='';
+ if(pending)m+='<p>Ab doosra terminal (screw) chuno. Esc dabane se cancel hoga.</p>';
+ if(!A.sup)m+='<p>Supply abhi nahi lagi. Pehle board ka design pura karo. Jab board ready ho jaye tab <b>Supply 230V</b> add karke L, N, E jodo, tab bulb aur socket check honge.</p>';
+ else{
+  A.warns.forEach(function(x){m+='<p class="no">⚠ '+x+'</p>'});
+  A.info.forEach(function(x){m+='<p>• '+x+'</p>'});
+  var n=Object.keys(A.lit).length;
+  if(n)m+='<p class="ok">✓ '+n+' load me current chal raha hai.</p>';
+ }
+ comps.forEach(function(c){if(c.blown)m+='<p class="no">💥 '+cname(c)+' phat gaya. Ise select karke delete karo aur naya Bulb add karo.</p>'});
+ if(!m)m='<p>Wire jodo: Phase (L) switch se hokar bulb/socket tak, aur Neutral (N) se wapas.</p>';
+ document.getElementById('msgs').innerHTML=m;
+ var t='';
+ if(wires.length){
+  t='<table><tr><th>#</th><th>Wire</th><th>Kahan se</th><th>Kahan tak</th></tr>';
+  wires.forEach(function(w,i){t+='<tr data-w="'+w.id+'"><td>'+(i+1)+'</td><td><span class="dot" style="background:'+wc(w)+'"></span>'+CN[ec(w)]+'</td><td>'+tname(w.a)+'</td><td>'+tname(w.b)+'</td></tr>'});
+  t+='</table>';
+ }else t='<p>Abhi koi wire nahi hai.</p>';
+ document.getElementById('tblbox').innerHTML=t;
+ try{localStorage.setItem('wiring-v2',JSON.stringify({comps:comps,wires:wires,nid:nid}))}catch(e){}
+}
+
+/* ---------- interaction ---------- */
+function pt(e){var r=svg.getBoundingClientRect();return[(e.clientX-r.left)*CW/r.width,(e.clientY-r.top)*CH/r.height]}
+svg.addEventListener('pointerdown',function(e){
+ var p=pt(e),te=e.target.closest('[data-t]');
+ if(te){
+  var r=te.getAttribute('data-t').split('.');
+  if(!pending){pending=r;sel=null;mouse=p;downT=true}
+  else if(pending[0]===r[0]&&pending[1]===r[1]){pending=null}
+  else{
+   var dup=wires.some(function(w){return(w.a.join()===pending.join()&&w.b.join()===r.join())||(w.b.join()===pending.join()&&w.a.join()===r.join())});
+   if(!dup)addWire(pending,r,col);pending=null;
+  }
+  render();return;
+ }
+ var we=e.target.closest('[data-w]');
+ if(we){sel={k:'w',id:we.getAttribute('data-w')};pending=null;wdrag={id:sel.id,moved:false,x:p[0],y:p[1]};svg.setPointerCapture(e.pointerId);render();return}
+ var ce=e.target.closest('[data-c]');
+ if(ce){
+  var id=ce.getAttribute('data-c'),c=CM[id];
+  sel={k:'c',id:id};pending=null;drag={c:c,dx:p[0]-c.x,dy:p[1]-c.y,moved:false};
+  svg.setPointerCapture(e.pointerId);render();return;
+ }
+ sel=null;pending=null;render();
+});
+svg.addEventListener('pointermove',function(e){
+ var p=pt(e);
+ if(drag){
+  drag.c.x=p[0]-drag.dx;drag.c.y=p[1]-drag.dy;clamp(drag.c);
+  drag.moved=true;render(true);
+ }else if(pending){mouse=p;render()}
+});
+svg.addEventListener('pointerup',function(){
+ if(drag){
+  if(!drag.moved&&drag.c.type==='switch')drag.c.on=!drag.c.on;
+  drag=null;render();
+ }
+});
+function del(){
+ if(!sel)return;
+ if(sel.k==='w')wires=wires.filter(function(w){return w.id!==sel.id});
+ else{comps=comps.filter(function(c){return c.id!==sel.id});wires=wires.filter(function(w){return w.a[0]!==sel.id&&w.b[0]!==sel.id})}
+ sel=null;render();
+}
+document.addEventListener('keydown',function(e){if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();del()}if(e.key==='Escape'){pending=null;render()}});
+document.getElementById('del').onclick=del;
+document.getElementById('clr').onclick=function(){comps=[];wires=[];sel=pending=null;render()};
+document.getElementById('tblbox').addEventListener('click',function(e){var tr=e.target.closest('tr[data-w]');if(tr){sel={k:'w',id:tr.getAttribute('data-w')};render()}});
+
+Array.prototype.forEach.call(document.querySelectorAll('[data-add]'),function(b){
+ b.onclick=function(){
+  var t=b.getAttribute('data-add');
+  if(t==='supply'&&comps.some(function(c){return c.type==='supply'}))return;
+  idx();var sp=freeSpot(t),c=mk(t,sp[0],sp[1],false);clamp(c);sel={k:'c',id:c.id};render();
+ };
+});
+Array.prototype.forEach.call(document.querySelectorAll('[data-col]'),function(b){
+ b.onclick=function(){
+  col=b.getAttribute('data-col');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-col]'),function(x){x.setAttribute('aria-pressed',x===b)});
+ };
+});
+
+/* ---------- export / save ---------- */
+function dl(blob,name){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}
+document.getElementById('png').onclick=function(){
+ sel=null;pending=null;render();
+ var c=svg.cloneNode(true);
+ c.setAttribute('xmlns','http://www.w3.org/2000/svg');c.setAttribute('width',CW*2);c.setAttribute('height',CH*2);c.removeAttribute('style');
+ var st=document.createElementNS('http://www.w3.org/2000/svg','style');
+ st.textContent='.wire{fill:none;stroke-linejoin:round;stroke-linecap:round}.hit,.flow,.wsel,.term,.pt,.fb{display:none}.lb{font-size:11px;font-weight:bold;fill:#4a4438}.cl{font-size:13px;font-weight:bold;fill:#3b3528}text{font-family:Arial,sans-serif}';
+ c.insertBefore(st,c.firstChild);
+ var bg=document.createElementNS('http://www.w3.org/2000/svg','g');bg.innerHTML='<rect width="1200" height="760" fill="url(#wb)"/><rect width="1200" height="760" filter="url(#nz)" opacity=".45"/>';c.insertBefore(bg,st.nextSibling);
+ var img=new Image();
+ img.onload=function(){var cv=document.createElement('canvas');cv.width=CW*2;cv.height=CH*2;cv.getContext('2d').drawImage(img,0,0);cv.toBlob(function(b){dl(b,'switch-board-wiring.png')})};
+ img.onerror=function(){alert('Image banane me dikkat aayi. Print button se PDF/screenshot le sakte ho.')};
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c));
+};
+document.getElementById('sv').onclick=function(){dl(new Blob([JSON.stringify({comps:comps,wires:wires,nid:nid})],{type:'application/json'}),'switch-board-wiring.json')};
+document.getElementById('op').onclick=function(){document.getElementById('fo').click()};
+document.getElementById('pr').onclick=function(){sel=null;render();window.print()};
+document.getElementById('fo').onchange=function(e){
+ var f=e.target.files[0];if(!f)return;
+ var rd=new FileReader();
+ rd.onload=function(){try{load(JSON.parse(rd.result))}catch(x){alert('File sahi nahi hai.')}};
+ rd.readAsText(f);e.target.value='';
+};
+function load(o){
+ if(!o||!Array.isArray(o.comps)||!Array.isArray(o.wires))throw 0;
+ comps=o.comps.filter(function(c){return DEF[c.type]});comps.forEach(clamp);idx();
+ wires=o.wires.filter(function(w){return CM[w.a[0]]&&CM[w.b[0]]&&DEF[CM[w.a[0]].type].t[w.a[1]]&&DEF[CM[w.b[0]].type].t[w.b[1]]});
+ nid=o.nid||1000;sel=pending=null;sigC='';render();
+}
+
+function example(){
+ comps=[];wires=[];nid=1;sel=pending=null;sigC='';
+ var s=mk('supply',30,260),sw=mk('switch',300,60),bu=mk('bulb',520,50),k5=mk('sock5',380,400),k2=mk('sock2',700,420);
+ addWire([s.id,'L'],[sw.id,'A'],'L');addWire([sw.id,'B'],[bu.id,'1'],'L');addWire([bu.id,'2'],[s.id,'N'],'N');
+ addWire([s.id,'N'],[k5.id,'N'],'N');addWire([s.id,'L'],[k5.id,'L'],'L');addWire([s.id,'E'],[k5.id,'E'],'E');
+ addWire([s.id,'L'],[k2.id,'L'],'L');addWire([s.id,'N'],[k2.id,'N'],'N');
+ render();
+}
+document.getElementById('ex').onclick=example;
+var cvb=document.getElementById('cv'),zoom=1,pan=null;
+function setZoom(z){zoom=Math.max(.4,Math.min(2.4,z));svg.style.width=Math.round(CW*zoom)+'px'}
+setZoom(Math.max(.8,Math.min(1,cvb.clientWidth/CW)));
+document.getElementById('zi').onclick=function(){setZoom(zoom*1.25)};
+document.getElementById('zo').onclick=function(){setZoom(zoom/1.25)};
+document.getElementById('zf').onclick=function(){setZoom(cvb.clientWidth/CW)};
+svg.addEventListener('pointerdown',function(e){
+ if(e.target.closest('[data-t],[data-w],[data-c]'))return;
+ pan={x:e.clientX,y:e.clientY,l:cvb.scrollLeft,t:cvb.scrollTop};svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove',function(e){if(pan){cvb.scrollLeft=pan.l-(e.clientX-pan.x);cvb.scrollTop=pan.t-(e.clientY-pan.y)}});
+svg.addEventListener('pointermove',function(e){
+ if(!wdrag)return;var p=pt(e);
+ if(!wdrag.moved&&Math.abs(p[0]-wdrag.x)+Math.abs(p[1]-wdrag.y)>10)wdrag.moved=true;
+ if(wdrag.moved){var w=wires.filter(function(k){return k.id===wdrag.id})[0];
+  if(w){w.via=[Math.max(G,Math.min(CW-G,Math.round(p[0]/G)*G)),Math.max(G,Math.min(CH-G,Math.round(p[1]/G)*G))];render('wire')}}
+});
+svg.addEventListener('pointerup',function(e){
+ pan=null;
+ if(wdrag){var mv=wdrag.moved;wdrag=null;if(mv){sigC='';render()}}
+ if(pending&&downT&&document.elementFromPoint){
+  var t=document.elementFromPoint(e.clientX,e.clientY),te=t&&t.closest&&t.closest('[data-t]');
+  if(te){var r=te.getAttribute('data-t').split('.');
+   if(!(pending[0]===r[0]&&pending[1]===r[1])){
+    var dup=wires.some(function(w){return(w.a.join()===pending.join()&&w.b.join()===r.join())||(w.b.join()===pending.join()&&w.a.join()===r.join())});
+    if(!dup)addWire(pending,r,col);pending=null;render();
+   }
+  }
+ }
+ downT=false;
+});
+svg.addEventListener('pointercancel',function(){pan=null;drag=null;wdrag=null;downT=false});
+document.getElementById('rv').onclick=function(){if(sel&&sel.k==='w'){wires.forEach(function(w){if(w.id===sel.id)delete w.via});sigC='';render()}};
+
+var saved=null;try{saved=JSON.parse(localStorage.getItem('wiring-v2'))}catch(e){}
+if(saved&&saved.comps&&saved.comps.length){try{load(saved)}catch(e){example()}}else example();
+})();
+</script>
+</body>
+</html>
